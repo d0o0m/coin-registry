@@ -91,6 +91,7 @@ PLAN.md, CLAUDE.md, README.md
 | D-19 | **Photo recognition suggests; Kirk confirms.** Claude may prefill denomination, year, mint mark and series and flag a *possible* variety or error. It never grades and never sets a value-changing field without a tap. | Recognition saves typing, but worn dates and tiny varieties are easy to misread. (Audit.) |
 | D-20 | **Every value shows its source and date:** reference table, spot price, Claude (with or without a web price check), or professional appraisal. | Claude's price knowledge isn't live market data. A reader must see how solid each number is. (Audit.) |
 | D-21 | **Estate snapshot.** One dated fair-market-value snapshot (as of the estate date Kirk enters) is frozen and never recomputed. | That figure sets the beneficiaries' cost base for tax. Today's estimate can't be wound back later. (Audit.) |
+| D-22 | **"Look for" alerts appear the moment a denomination and year are entered**, from the reference module: no API call, no cost, works offline. The rare-date alert is loud; the error checklist is short. Claude's photo check is optional and only ever says "possible". | Kirk wants to know what to check while the coin is in his hand, not after. (Dec 2026, Kirk's request.) |
 
 ---
 
@@ -335,6 +336,18 @@ Seed:
 - **Newfoundland:** separate weights and fineness (e.g. 5¢ .925/.800, 10¢, 25¢, 50¢; $2 gold 1865–1888). Stub with "needs verification".
 - **New Brunswick / Nova Scotia / PEI** colonial coppers and tokens: tier `SemiKey` until looked up; no melt.
 
+### 5.5 "Look for" watch list (D-22)
+
+Shown as a pop-up card the instant denomination + year (+ mint mark) are entered or recognised. Three layers, loudest first:
+
+1. **Rarity alert** (red): the date or variety is Key, SemiKey, Museum or Variety tier (§5.3). Example: entering 1969 10¢ says "Check the date size now: Large Date is a key" with a picture of where to look.
+2. **Date-specific things to check** (amber): known varieties and known error runs for that exact date. Each entry has `what`, `whereToLook`, `howToTell`, `photoToTake`, `source`. **Every entry must cite a source** (Charlton, a recognised Canadian variety reference or ICCS) before it ships. An unsourced entry is shown as "reported, unverified" or left out. If nothing is known for a date, the card says so plainly: "Nothing special known for 1990 dimes. Quick checks below."
+3. **Quick error checks** (grey, any date): a short checklist for the denomination: off-centre, clipped edge (a curved bite), double struck, broadstrike (too wide, no rim), missing or partial edge reeding (dimes, quarters, $1), die crack or cud (raised line or blob), lamination (peeling metal), plating faults (2000+ steel coins), and date/legend doubling under a loupe. Each one is a single line with a tiny diagram.
+
+**Bulk sweep:** for a bulk row (e.g. 40 × 1990 10¢) the card becomes a sweep: "Flip each coin and check these 3 things." Tapping **Found one** splits that coin into its own `Coin_Single` item in the same container (the bulk quantity drops by 1), prompts for close-ups, and runs R-20 (error vs damage).
+
+**Optional photo check:** "Ask Claude" sends the 1024 px photo(s) for a second look. Claude answers "possible X, look at Y" or "nothing unusual visible"; it never confirms an error or variety (D-19). A spread photo of many coins only catches obvious errors (off-centre, clips); subtle ones need a single-coin close-up.
+
 ### 5.4 Banknotes
 
 - **1954 Devil's Face** vs the far commoner modified portrait: blocking portrait close-up.
@@ -376,6 +389,7 @@ Rule shape: `{ ruleId, match, prompt, blocking, writesTo, effect }`, matched on 
 | R-18 | Set | "Is it still in its original packaging?" + photo of the packaging and any certificate | Yes | Records `InOriginalPackaging`; warns not to open |
 | R-19 | Banknote 1935–1954 series | "Photograph the signatures" | Yes | Sets `SignatureCombo` |
 | R-20 | `ErrorType` ≠ None/NotChecked | "Possible error. Check in hand under a loupe: is metal missing or moved (mint error), or scraped or dented (damage)?" | Yes | Confirmed → appraisal flag; damage → `ErrorType = None` + condition note |
+| R-22 | Any coin with denomination + year | Show the "Look for" card (§5.5); bulk rows show the sweep | No | **Found one** → split into a single item, close-ups, R-20 |
 | R-21 | Museum-tier match | "Very few exist. This is most likely a replica, an altered date or a misread. Set it aside and have it seen" | Yes | No value estimate; appraisal flag |
 
 **Governing rule:** any unanswered blocking test → valuation returns "value indeterminate pending test", never a hedged estimate. The item counts toward the dashboard's outstanding-tests number.
@@ -437,6 +451,7 @@ One branch and pull request per phase (split bigger phases into several PRs). Ea
 
 ### Phase 1b: Sorting and capture
 - **Sorting guide** screen (D-18): the silver cut-off dates and a short "set these aside" list, big type, usable at the tray.
+- **"Look for" card, quick error checks only** (§5.5 layer 3, which doesn't depend on date data), plus the bulk sweep with **Found one**.
 - Reserve IDs screen.
 - Capture flow: container → photos with roles → items (lot, single, bulk, banknote, set, bullion, other).
 - `lib/images.js`: client-side resize to 2048 / 1024 / ~400 px.
@@ -449,6 +464,7 @@ One branch and pull request per phase (split bigger phases into several PRs). Ea
 **Done when:** two or three real bottles are fully catalogued with photos, including one sorted into a face-value lot plus candidates, and the R2 folders and table rows match.
 
 ### Phase 2: Reference, tests, melt and Claude advisory
+- **"Look for" card, full**: rarity alerts and the sourced date-specific watch list (§5.5 layers 1–2), plus the optional "Ask Claude" photo check.
 - `lib/reference.js` (§5) after a one-time Charlton check; `lib/rules.js` (§6) with test prompts in the UI; `TestsOutstanding` and `Status` computed on save.
 - `lib/valuation.js` (§7): melt (including 1967 range), face floor, realizable, silver shown as "× face" as well as dollars (how dealers quote it). `lib/serials.js`.
 - Spot price entry screen + `spot_log`.
