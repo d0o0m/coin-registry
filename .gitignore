@@ -1,0 +1,9 @@
+# Never commit collection data, photos, exports or secrets
+exports/
+*.csv
+*.env
+.env*
+supabase/.temp/
+supabase/.branches/
+node_modules/
+.DS_Store
