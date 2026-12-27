@@ -389,8 +389,8 @@ Rule shape: `{ ruleId, match, prompt, blocking, writesTo, effect }`, matched on 
 | R-18 | Set | "Is it still in its original packaging?" + photo of the packaging and any certificate | Yes | Records `InOriginalPackaging`; warns not to open |
 | R-19 | Banknote 1935–1954 series | "Photograph the signatures" | Yes | Sets `SignatureCombo` |
 | R-20 | `ErrorType` ≠ None/NotChecked | "Possible error. Check in hand under a loupe: is metal missing or moved (mint error), or scraped or dented (damage)?" | Yes | Confirmed → appraisal flag; damage → `ErrorType = None` + condition note |
-| R-22 | Any coin with denomination + year | Show the "Look for" card (§5.5); bulk rows show the sweep | No | **Found one** → split into a single item, close-ups, R-20 |
 | R-21 | Museum-tier match | "Very few exist. This is most likely a replica, an altered date or a misread. Set it aside and have it seen" | Yes | No value estimate; appraisal flag |
+| R-22 | Any coin with denomination + year | Show the "Look for" card (§5.5); bulk rows show the sweep | No | **Found one** → split into a single item, close-ups, R-20 |
 
 **Governing rule:** any unanswered blocking test → valuation returns "value indeterminate pending test", never a hedged estimate. The item counts toward the dashboard's outstanding-tests number.
 
