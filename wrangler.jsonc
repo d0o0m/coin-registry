@@ -1,0 +1,34 @@
+// Cloudflare settings for the coin registry (PLAN.md §0).
+// Secrets are NOT here: TEAM_DOMAIN, ACCESS_AUD and OWNER_EMAILS (and the API
+// keys in later phases) are added in the Cloudflare dashboard, see SETUP.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "coin-registry",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-11-24",
+  "workers_dev": true,
+  "preview_urls": true,
+
+  // The app's files. Every request goes through the Worker first, so the page
+  // itself is behind the sign-in check too, not just the data.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "coin-registry",
+      // From Cloudflare → Storage & databases → D1 → coin-registry (not a secret).
+      "database_id": "PASTE_DATABASE_ID_HERE"
+    }
+  ],
+
+  "r2_buckets": [
+    { "binding": "PHOTOS", "bucket_name": "coin-photos" }
+  ],
+
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "coin-registry",
+  "private": true,
+  "description": "Private coin and banknote registry on Cloudflare Workers, D1 and R2",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.170.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

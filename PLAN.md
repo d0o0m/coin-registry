@@ -15,17 +15,17 @@
 | Piece | Where it lives |
 |---|---|
 | Source code | GitHub repo `coin-registry`, **private** (no public hosting is needed any more). Code only, never data |
-| App + API | One Cloudflare Worker, `coin-registry`. It serves `index.html`, `lib/*.js` and icons as static assets, and answers `/api/*` |
+| App + API | One Cloudflare Worker, `coin-registry`. It serves `public/` (the page, `lib/*.js`, icons) and answers `/api/*`. Every request, page included, passes the sign-in check first (`run_worker_first`) |
 | Data | Cloudflare **D1** (SQLite) database `coin-registry`: the tables in §3 |
 | Photos | Cloudflare **R2** bucket `coin-photos`, private, one folder per container (D-9). The Worker streams photos out only to a signed-in user |
 | Sign-in | **Cloudflare Access** (Zero Trust free plan, up to 50 users), email one-time code. It guards the workers.dev address *and* the pull-request preview addresses, so nobody can even load the page without Kirk's email |
 | Claude API key | Worker secret `ANTHROPIC_API_KEY`. Never in the repo, the page, or the `settings` table |
 | Outside data (§11) | Numista catalogue, a metals spot-price API, Bank of Canada exchange rates, PCGS cert lookup (Phase 4). Keys are Worker secrets (`NUMISTA_API_KEY`, `METALS_API_KEY`, `PCGS_API_TOKEN`). Called only by the Worker, results cached in D1 |
-| Deploys | Cloudflare **Workers Builds** connected to the GitHub repo: merging to `main` runs the database migrations and deploys. Each pull request also gets a private preview address for testing before merge |
+| Deploys | Cloudflare **Workers Builds** connected to the GitHub repo: merging to `main` deploys. The Worker applies any new database migrations itself on the first request after a deploy (the build token has no database rights). Each pull request also gets a private preview address; previews share the live database, so they're for looking, not for experiments |
 
-**Privacy model.** Two locks. Access stops anyone without an approved email reaching the Worker at all. The Worker then checks Access's signed token (`Cf-Access-Jwt-Assertion`) on every `/api` call and confirms the email is in `OWNER_EMAILS`. A viewer role (executor, insurer: `VIEWER_EMAILS`, read-only) is Phase 4. There is no public URL for any photo.
+**Privacy model.** Two locks. Access stops anyone without an approved email reaching the Worker at all. The Worker then checks Access's signed token (`Cf-Access-Jwt-Assertion`: signature against Access's published keys, audience, issuer, expiry) on every request and confirms the email is in `OWNER_EMAILS`. Until the secrets `TEAM_DOMAIN`, `ACCESS_AUD` and `OWNER_EMAILS` are set, everything answers "Setup not finished". Changes (`POST`) must also carry the app's own header and origin, so another website can't trigger them. A viewer role (executor, insurer: `VIEWER_EMAILS`, read-only) is Phase 4. There is no public URL for any photo.
 
-**What happened to "no build step".** The front end is still plain files with no bundler: `index.html` plus `lib/*.js` loaded by `<script src>`. The Worker (`worker/index.js`) is bundled by Cloudflare's own tool, `wrangler`, during the Cloudflare deploy, so Kirk never runs anything. A small `package.json` exists only to pin `wrangler` and run tests.
+**What happened to "no build step".** The front end is still plain files with no bundler: `index.html` plus `lib/*.js` loaded by `<script src>`. The Worker (`worker/index.mjs`) is bundled by Cloudflare's own tool, `wrangler`, during the Cloudflare deploy, so Kirk never runs anything. A small `package.json` exists only to pin `wrangler` and run tests.
 
 **Pure logic** (reference tables, rule engine, valuation maths, serial patterns, ID formatting) lives in `lib/*.js`, runs in the browser, the Worker and Node, and is tested with Node's built-in runner (`node --test`). Each file ends with:
 ```js
@@ -34,14 +34,20 @@ if (typeof module !== 'undefined') module.exports = { /* exports */ };
 
 **Layout**
 ```
-index.html                 the app (served by the Worker)
-manifest.webmanifest, img/ home-screen icons
-lib/                       pure logic: ids, reference, rules, valuation, serials, images (browser only)
-worker/index.js            API: auth check, items, containers, photos (R2), IDs, export, advise (Phase 2)
-migrations/0001_init.sql   D1 schema; later changes are new numbered files, never edits or drops
-test/                      node --test files
-wrangler.jsonc             Cloudflare config: D1 + R2 bindings, assets, vars
-package.json               pins wrangler; scripts: test, deploy
+public/                    served to the signed-in browser
+  index.html               the app
+  manifest.webmanifest, img/  home-screen icons
+  lib/                     pure logic: ids, reference, rules, valuation, serials, images (browser only)
+worker/
+  index.mjs                routes: page, /api/*
+  auth.mjs                 Access token + owner check
+  migrate.mjs              applies migrations/ on the first request after a deploy
+migrations/
+  0001_init.mjs            D1 schema as SQL statements; later changes are new numbered files, never edits or drops
+  index.mjs                the ordered list
+test/                      node --test files (Node's built-in SQLite stands in for D1)
+wrangler.jsonc             Cloudflare config: D1 + R2 bindings, assets
+package.json               pins wrangler; scripts: test, check, deploy
 SETUP.md                   Kirk's click-by-click Cloudflare guide
 PLAN.md, CLAUDE.md, README.md
 ```
@@ -61,8 +67,9 @@ PLAN.md, CLAUDE.md, README.md
 2. Zero Trust → choose a team name → Free plan (card asked for, not charged).
 3. R2 → enable (card on file) → create bucket `coin-photos`.
 4. D1 → create database `coin-registry` → send Claude its **Database ID** (not a secret).
-5. Workers & Pages → Create → Import a repository → `coin-registry`, with the deploy command from SETUP.md.
+5. Workers & Pages → Create → Import a repository → `coin-registry` (default deploy command).
 6. The Worker's Settings → Domains & Routes → **Enable Cloudflare Access** on workers.dev and on preview URLs → allow only Kirk's email.
+6a. Worker secrets `TEAM_DOMAIN`, `ACCESS_AUD` (production and preview AUD tags) and `OWNER_EMAILS`. Kirk's email lives only there, never in the repo.
 7. Phase 2 only: the Worker's Settings → Variables and Secrets → add secret `ANTHROPIC_API_KEY`.
 
 ---
@@ -250,6 +257,8 @@ For `EntryType = Set`: one row per coin in the set (`ItemID`, `Denomination`, `Y
 | Album | `AL-##` | 2 |
 | Box | `BX-##` | 2 |
 | Slab | `SB-###` | 3 |
+| Set case | `SC-###` | 3 |
+| Tube | `TU-###` | 3 |
 | Photo | `PH-######` | 6 |
 | Valuation | `VAL-######` | 6 |
 
@@ -453,10 +462,10 @@ One branch and pull request per phase (split bigger phases into several PRs). Ea
 - PR #1 (merged): plan moved to Supabase. PR #2: plan moved to Cloudflare, plus the trader audit (§10). No code.
 
 ### Phase 1a: Cloudflare backend and sign-in
-- `wrangler.jsonc`, `package.json` (wrangler pinned), `worker/index.js`: Access token check, owner email check, health endpoint, ID reservation.
+- `wrangler.jsonc`, `package.json` (wrangler pinned), `worker/`: Access token check, owner email check, self-applying migrations, `GET /api/me`, `GET /api/status`, `POST /api/ids/reserve`, `GET /api/ids/reservations`.
 - `migrations/0001_init.sql`: all §3 tables and columns (gold/US/slab/set/bullion/error/signature included), `counters` seeded, history triggers, `settings` seeded.
 - `SETUP.md`: every Cloudflare click, with what to send Claude (Database ID only).
-- `index.html` shell: shows who's signed in, Add to Home Screen.
+- `public/index.html` shell: who's signed in, a system check (sign-in, database, photo storage), next IDs, Add to Home Screen.
 - `lib/ids.js` + tests (formatting, widening past width); tests for the token check.
 
 ### Phase 1b: Sorting and capture

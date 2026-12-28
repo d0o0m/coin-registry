@@ -4,6 +4,6 @@ A private, phone-first app for cataloguing an inherited Canadian coin and bankno
 
 - Design: [PLAN.md](PLAN.md)
 - Working rules: [CLAUDE.md](CLAUDE.md)
-- Cloudflare setup: `SETUP.md` (arrives in Phase 1a)
+- Cloudflare setup: [SETUP.md](SETUP.md)
 
 Runs on Cloudflare's free tier (Worker, D1, R2, Access). The app and all data and photos sit behind an email login. **No collection data is ever committed to this repository.**
