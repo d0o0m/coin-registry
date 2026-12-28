@@ -225,13 +225,13 @@ Columns: `Key`, `Value`, `DataType` (`number string boolean date`), `LastUpdated
 - `id_reservations`: IDs reserved ahead of labelling (`ID`, `ReservedAt`, `UsedAt`). Reserved IDs are never reissued, even if unused.
 - There's no owner table: who may sign in is Cloudflare Access plus the Worker's `OWNER_EMAILS` setting.
 
-### 3.9 `outside_cache`
-
-`Source` (`Numista` \| `Metals` \| `BankOfCanada` \| `PCGS`), `Key` (e.g. `numista:type:12345:issue:678`), `Json`, `FetchedAt`, `ExpiresAt`. One row per answer, reused until it expires, so a lookup is paid for once. Not collection data, so it can be rebuilt any time.
-
 ### 3.8 `set_contents` (audit)
 
 For `EntryType = Set`: one row per coin in the set (`ItemID`, `Denomination`, `Year`, `Composition`, `Quantity`). Used only for melt. The set is valued as a unit and is never broken open. Examples: 1954–1967 proof-like sets carry an .800 silver dollar; most modern RCM sets sell at or below their issue price. **Issue price is not value.**
+
+### 3.9 `outside_cache`
+
+`Source` (`Numista` \| `Metals` \| `BankOfCanada` \| `PCGS`), `Key` (e.g. `numista:type:12345:issue:678`), `Json`, `FetchedAt`, `ExpiresAt`. One row per answer, reused until it expires, so a lookup is paid for once. Not collection data, so it can be rebuilt any time.
 
 ---
 
