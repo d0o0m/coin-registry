@@ -20,6 +20,7 @@
 | Photos | Cloudflare **R2** bucket `coin-photos`, private, one folder per container (D-9). The Worker streams photos out only to a signed-in user |
 | Sign-in | **Cloudflare Access** (Zero Trust free plan, up to 50 users), email one-time code. It guards the workers.dev address *and* the pull-request preview addresses, so nobody can even load the page without Kirk's email |
 | Claude API key | Worker secret `ANTHROPIC_API_KEY`. Never in the repo, the page, or the `settings` table |
+| Outside data (§11) | Numista catalogue, a metals spot-price API, Bank of Canada exchange rates, PCGS cert lookup (Phase 4). Keys are Worker secrets (`NUMISTA_API_KEY`, `METALS_API_KEY`, `PCGS_API_TOKEN`). Called only by the Worker, results cached in D1 |
 | Deploys | Cloudflare **Workers Builds** connected to the GitHub repo: merging to `main` runs the database migrations and deploys. Each pull request also gets a private preview address for testing before merge |
 
 **Privacy model.** Two locks. Access stops anyone without an approved email reaching the Worker at all. The Worker then checks Access's signed token (`Cf-Access-Jwt-Assertion`) on every `/api` call and confirms the email is in `OWNER_EMAILS`. A viewer role (executor, insurer: `VIEWER_EMAILS`, read-only) is Phase 4. There is no public URL for any photo.
@@ -92,6 +93,7 @@ PLAN.md, CLAUDE.md, README.md
 | D-20 | **Every value shows its source and date:** reference table, spot price, Claude (with or without a web price check), or professional appraisal. | Claude's price knowledge isn't live market data. A reader must see how solid each number is. (Audit.) |
 | D-21 | **Estate snapshot.** One dated fair-market-value snapshot (as of the estate date Kirk enters) is frozen and never recomputed. | That figure sets the beneficiaries' cost base for tax. Today's estimate can't be wound back later. (Audit.) |
 | D-22 | **"Look for" alerts appear the moment a denomination and year are entered**, from the reference module: no API call, no cost, works offline. The rare-date alert is loud; the error checklist is short. Claude's photo check is optional and only ever says "possible". | Kirk wants to know what to check while the coin is in his hand, not after. (Dec 2026, Kirk's request.) |
+| D-23 | **Outside data is optional, cached and labelled.** Every outside service (Numista, spot price, exchange rate, PCGS) is called only by the Worker, its answer is saved with source and date, it never overwrites a field Kirk confirmed, and the app keeps working when one is down or over quota. | Free tiers have monthly limits and services change; the catalogue must not depend on them. |
 
 ---
 
@@ -165,6 +167,7 @@ Column names below are the design names. In SQLite they become snake_case (`Item
 | `Confidence` | enum | `High` \| `Medium` \| `Low` \| `Indeterminate` |
 | `ConditionAssumption` | string | e.g. "assumes average circulated, VG–F" |
 | `CurrentValuationID` | FK → ValuationHistory | |
+| `NumistaTypeID` / `NumistaIssueID` | int | Link to the Numista catalogue entry for this coin/note and year (§11) |
 | `ValuationDate` | date | |
 | `ValueSource` | enum | `Reference` \| `Spot` \| `AI` \| `AI_WebChecked` \| `Manual` \| `ProfessionalAppraisal` (D-20) |
 | `AISummary` | string | One line for list view |
@@ -208,16 +211,23 @@ Columns: `Key`, `Value`, `DataType` (`number string boolean date`), `LastUpdated
 | `FaceValueFloor` | `true` | Floor item value at face |
 | `PriceCheckEnabled` | `false` | Let Claude search the web for recent prices and auction results (costs more per call) |
 | `EstateValuationDate` | blank | The date the estate snapshot is taken as of (D-21) |
+| `SpotAutoFetch` | `true` | Daily spot price from the metals API (§11) |
+| `SpotAutoAccept` | `false` | Use the fetched price without a confirm tap |
+| `NumistaEnabled` | `true` | Look up catalogue entries |
 
 ### 3.6 `spot_log`
 
-`LogID`, `Timestamp`, `AsOfDate`, `Metal` (`Ag` \| `Au`), `PriceCADPerOzt`, `EnteredBy`. `AsOfDate` lets a historical price be entered (e.g. on the estate date). Reconstructs **melt** on a past date; collector values can't be wound back, hence D-21.
+`LogID`, `Timestamp`, `AsOfDate`, `Metal` (`Ag` \| `Au`), `PriceCADPerOzt`, `EnteredBy` (`Kirk` or `Auto:<provider>`), `Confirmed` (bool; an automatic price only feeds melt once Kirk taps Confirm, or he turns on auto-accept). `AsOfDate` lets a historical price be entered (e.g. on the estate date). Reconstructs **melt** on a past date; collector values can't be wound back, hence D-21.
 
 ### 3.7 Supporting objects
 
 - `counters`: one row per ID prefix with the next number (§0, D-13).
 - `id_reservations`: IDs reserved ahead of labelling (`ID`, `ReservedAt`, `UsedAt`). Reserved IDs are never reissued, even if unused.
 - There's no owner table: who may sign in is Cloudflare Access plus the Worker's `OWNER_EMAILS` setting.
+
+### 3.9 `outside_cache`
+
+`Source` (`Numista` \| `Metals` \| `BankOfCanada` \| `PCGS`), `Key` (e.g. `numista:type:12345:issue:678`), `Json`, `FetchedAt`, `ExpiresAt`. One row per answer, reused until it expires, so a lookup is paid for once. Not collection data, so it can be rebuilt any time.
 
 ### 3.8 `set_contents` (audit)
 
@@ -469,6 +479,8 @@ One branch and pull request per phase (split bigger phases into several PRs). Ea
 - `lib/valuation.js` (§7): melt (including 1967 range), face floor, realizable, silver shown as "× face" as well as dollars (how dealers quote it). `lib/serials.js`.
 - Spot price entry screen + `spot_log`.
 - Dashboard (§7).
+- **Numista link** (§11): when Kirk confirms a coin, the Worker finds its Numista type and issue, caches it, and shows the mintage (labelled "Numista"), a reference photo and any price guide. Recognition can compare against the reference photo.
+- **Daily spot price** (§11): a Worker cron fetches silver and gold in CAD each morning into `spot_log`; Kirk confirms with one tap (unless auto-accept is on). Exchange rate from the Bank of Canada if the provider gives USD.
 - **Photo recognition** (`POST /api/identify`, D-19): from the obverse/reverse (or note front/back), Claude suggests denomination, year, mint mark, series, signatures and any *possible* variety or error, each with a confidence. Shown as tappable suggestions, never saved silently. Before trusting it, Claude runs it over Kirk's first 30–50 real photos and reports how often it was right.
 - Worker route `advise`: key from Worker secrets, model from `settings.ai_model`, optional web price check when `PriceCheckEnabled`. Sends the 1024 px images + item fields + reference findings. **Refuses** while blocking tests are open, for Museum tier, or when `ai_enabled = false`.
   - Asks for structured JSON: `valueLow/Typical/HighPerUnit` (CAD, liquidation/fair market/replacement), `confidence`, `conditionAssumption`, `rationale`, `whatWouldChangeIt`, `summary`. Validated before writing.
@@ -490,11 +502,12 @@ One branch and pull request per phase (split bigger phases into several PRs). Ea
 - Estate report: the frozen snapshot (D-21) with fair market values as of `EstateValuationDate`, the spot price on that date, and value-band definitions; CSV export; photo archive download.
 - Build out US composition and key dates; gold melt path; slab handling (cert lookup is manual entry).
 - Professional appraisal entry (`ProfessionalAppraisal` source).
+- **PCGS cert lookup** (§11), only if PCGS slabs turn up: type the cert number (or let recognition read it off the label), get grade and auction prices realized. ICCS and NGC slabs: a button opens their cert-check web page, and Kirk types in the grade.
 - Point-in-time **melt** value from `spot_log` ("what was the silver worth on date X"); collector values come from the frozen estate snapshot (D-21) and history rows.
 - Read-only viewer login for an executor or insurer (`VIEWER_EMAILS`, one more email in Access).
 
 ### Phase 5: Only if needed
-- Optional automatic spot-price fetch by a daily Worker cron (keep manual entry as the default and source of record).
+- Numista image search (paid, one-time €100 activation) if recognition needs help matching coins.
 
 ---
 
@@ -503,7 +516,8 @@ One branch and pull request per phase (split bigger phases into several PRs). Ea
 - Cloudflare setup (SETUP.md, Phase 1a): account, Zero Trust free plan, R2, D1, Workers Builds, Access.
 - Make the GitHub repo private: Settings → General → Danger Zone → Change visibility.
 - Fill in the Charlton verification for §5 (including §5.3a/§5.3b) before Phase 2 locks the tables.
-- Get an Anthropic API key before Phase 2 (it goes into a Worker secret, never into chat).
+- Before Phase 2, sign up for (all free) and paste each key into a Worker secret, never into chat: Anthropic API key (pay-per-use), Numista API key, metals API key. Steps in §11.
+- Phase 4, only if PCGS slabs exist: free PCGS account.
 - Decide the estate valuation date (D-21) and check with the estate's accountant which date and basis they want.
 - Check the home insurance policy's limit for "money, coins and bullion"; ask the insurer what they need (appraisal, schedule) to cover the collection properly.
 - Optional: a 0.01 g pocket scale (~$20), a 10× loupe, thin nitrile gloves, a plain dark cloth to photograph on.
@@ -538,4 +552,30 @@ A review of the plan from the side of a Canadian dealer. The changes are already
 **9. Handling and photos.** Hold coins by the edges; thin nitrile gloves are better than cotton. Don't clean, polish, flatten or remove anything from slabs or original sets. Photograph on a plain dark cloth in soft daylight, phone in macro mode, with a ruler in the first container shot. Use angled light for proof coins (to beat glare) and lay notes flat, front and back.
 
 **10. Continuity.** If Kirk is unavailable, an executor needs a way in: the Phase 4 viewer login, plus regular exports kept somewhere the executor knows about.
+
+---
+
+## 11. Outside data sources (APIs)
+
+All are called by the Worker only, cached in `outside_cache`, labelled with source and date, and optional (D-23). Limits are from the providers' pages in December 2026; check them again when each is built.
+
+| Service | Used for | Cost / limit | Phase | Secret |
+|---|---|---|---|---|
+| **Numista** | Catalogue match per coin/note and year: mintage (cited), specs, reference photos, price guide if offered | Free key, 2,000 requests/month. Cached per type and issue, so a few hundred lookups cover the collection | 2 | `NUMISTA_API_KEY` |
+| **Metals spot price** (one provider with CAD, e.g. MetalpriceAPI, MetalCharts or APIVerve; choose by free-tier terms when built) | Daily silver and gold in CAD for melt | Free tier, about 30 calls/month used | 2 | `METALS_API_KEY` |
+| **Bank of Canada Valet** | USD→CAD rate when a price arrives in USD | Free, no key | 2 | none |
+| **PCGS Public API** | Cert lookup for PCGS slabs: grade, auction prices realized | Free PCGS account; 1,000 calls/day | 4 | `PCGS_API_TOKEN` |
+| **Claude web search** (via the Claude API) | Optional recent-price check (D-20) | Per call, on top of the normal Claude cost | 2 | `ANTHROPIC_API_KEY` |
+
+**Not available as APIs:** Charlton catalogue, ICCS, NGC, Heritage, eBay sold prices. Use a link out, Claude's web check, or manual entry.
+
+**When a service fails or hits its limit:** the app says so in one line ("Numista unavailable, try later"), keeps the last cached answer, and carries on. A spot price older than 3 days gets a "stale" badge next to every melt figure.
+
+**How Kirk gets each key** (exact clicks in SETUP.md when the phase is built):
+- *Numista:* free account at numista.com → the API page (linked at the bottom of the site) → request a key for a personal, non-commercial app → paste it into the Worker's secrets as `NUMISTA_API_KEY`.
+- *Metals API:* free account with the chosen provider → copy the key from its dashboard → Worker secret `METALS_API_KEY`.
+- *Anthropic:* console.anthropic.com → add billing → API keys → create → Worker secret `ANTHROPIC_API_KEY`.
+- *PCGS (only if needed):* free account at pcgs.com → API page → accept the agreement → generate a token → Worker secret `PCGS_API_TOKEN`.
+
+Claude can't create accounts or accept terms for Kirk, and keys are never pasted into chat. Each one goes straight into Cloudflare.
 
