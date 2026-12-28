@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Coin registry</title>
+<meta name="theme-color" content="#b5121b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Coins">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Inter:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121417);--ink:light-dark(#15171b,#e9eaec);--mute:light-dark(#5a5f68,#a3a8b0);
+--silver:light-dark(#eceef1,#1d2126);--rule:light-dark(#d5d8dd,#33383f);--red:#b5121b;--ok:light-dark(#1d7a3a,#5fd38a);--bad:light-dark(#b5121b,#ff6b6b)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;
+  padding-bottom:max(24px,env(safe-area-inset-bottom))}
+header{background:var(--red);color:#fff;padding:max(16px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 18px max(18px,env(safe-area-inset-left))}
+header h1{font:700 30px/1.1 Cinzel,Georgia,serif;margin:0 0 6px}
+header p{margin:0;font-size:15px;opacity:.92;overflow-wrap:anywhere}
+header a{color:#fff}
+main{padding:0 max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left));max-width:720px;margin:0 auto}
+h2{font:700 21px/1.2 Cinzel,Georgia,serif;margin:28px 0 10px}
+.card{background:var(--silver);border-radius:16px;padding:6px 16px}
+.row{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:12px 0;border-bottom:1px solid var(--rule);align-items:start}
+.row:last-child{border-bottom:0}
+.dot{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:15px;color:#fff;background:var(--mute)}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+.row b{display:block}.row span{color:var(--mute);font-size:15px}
+.ids{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.id{background:var(--silver);border-radius:14px;padding:12px}
+.id small{display:block;color:var(--mute);font-size:14px}
+.id strong{font:700 20px/1.2 Cinzel,Georgia,serif;color:var(--red)}
+.note{color:var(--mute);font-size:15px}
+ol{padding-left:1.3em}
+.err{background:var(--bad);color:#fff;border-radius:14px;padding:12px 14px;margin-top:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Coin registry</h1>
+  <p id="who">Checking your sign-in…</p>
+</header>
+<main>
+  <div id="error" class="err" role="alert" hidden></div>
+
+  <h2>System check</h2>
+  <div class="card" id="checks">
+    <div class="row"><div class="dot" id="d-signin">…</div><div><b>Sign-in</b><span id="t-signin">Checking…</span></div></div>
+    <div class="row"><div class="dot" id="d-db">…</div><div><b>Database</b><span id="t-db">Checking…</span></div></div>
+    <div class="row"><div class="dot" id="d-photos">…</div><div><b>Photo storage</b><span id="t-photos">Checking…</span></div></div>
+  </div>
+
+  <h2>Next IDs</h2>
+  <p class="note">The number each kind of label would get next. Nothing is used up until you reserve it (Phase 1b).</p>
+  <div class="ids" id="ids"></div>
+
+  <h2>Put it on your home screen</h2>
+  <ol>
+    <li>Open this page in <b>Safari</b> on your iPhone.</li>
+    <li>Tap the <b>Share</b> button (the square with an arrow).</li>
+    <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+  </ol>
+  <p class="note">This is Phase 1a: the foundation. Sorting and cataloguing screens arrive in Phase 1b.</p>
+</main>
+
+<script src="/lib/ids.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const NAMES = { PB: 'Pill bottle', ITM: 'Item', CP: 'Capsule', CS: 'Coin case', SL: 'Sleeve', EN: 'Envelope',
+    RL: 'Roll', AL: 'Album', BX: 'Box', SB: 'Slab', SC: 'Set case', TU: 'Tube', SH: 'Uncut sheet' };
+  const SHOW = ['PB', 'ITM', 'CP', 'CS', 'SL', 'EN', 'RL', 'AL', 'BX', 'SB', 'SC', 'TU', 'SH'];
+
+  function mark(key, ok, text) {
+    const d = $('d-' + key);
+    d.className = 'dot ' + (ok ? 'ok' : 'bad');
+    d.textContent = ok ? '✓' : '!';
+    $('t-' + key).textContent = text;
+  }
+
+  function showError(msg) {
+    const e = $('error');
+    e.textContent = msg;
+    e.hidden = false;
+  }
+
+  async function api(path) {
+    const res = await fetch(path, { headers: { 'X-Coin-Registry': '1' }, cache: 'no-store' });
+    let body = null;
+    try { body = await res.json(); } catch { /* not JSON */ }
+    if (!res.ok) throw new Error((body && body.error) || ('The server answered ' + res.status));
+    return body;
+  }
+
+  async function start() {
+    try {
+      const me = await api('/api/me');
+      $('who').textContent = 'Signed in as ' + me.email + ' · ';
+      const out = document.createElement('a');
+      out.href = '/cdn-cgi/access/logout';
+      out.textContent = 'Sign out';
+      $('who').append(out);
+      mark('signin', true, 'Cloudflare Access let you in, and the app confirmed your email.');
+    } catch (err) {
+      $('who').textContent = 'Not signed in';
+      mark('signin', false, err.message);
+      showError('Sign-in problem: ' + err.message);
+      return;
+    }
+    try {
+      const s = await api('/api/status');
+      const pending = s.database.migrations.pending.length;
+      mark('db', pending === 0,
+        pending === 0 ? 'Connected. ' + s.database.tables.length + ' tables, up to date.' : pending + ' database update(s) waiting.');
+      mark('photos', s.photos.ok, s.photos.ok ? 'Connected' + (s.photos.empty ? ', no photos yet.' : '.') : 'Not connected: ' + (s.photos.error || 'unknown problem'));
+      const byPrefix = Object.fromEntries(s.counters.map((c) => [c.prefix, c]));
+      $('ids').replaceChildren(...SHOW.filter((p) => byPrefix[p]).map((p) => {
+        const box = document.createElement('div');
+        box.className = 'id';
+        const small = document.createElement('small');
+        small.textContent = NAMES[p];
+        const strong = document.createElement('strong');
+        strong.textContent = byPrefix[p].nextId;
+        box.append(small, strong);
+        return box;
+      }));
+    } catch (err) {
+      mark('db', false, err.message);
+      mark('photos', false, 'Not checked');
+      showError('Could not load the system check: ' + err.message);
+    }
+  }
+
+  start();
+}
+</script>
+</body>
+</html>
